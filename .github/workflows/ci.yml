@@ -45,8 +45,10 @@ jobs:
           pyright app/services app/worker.py app/main.py app/api/v1/endpoints.py
 
       - name: 4. Pytest Unit Test Suite
+        env:
+          PYTHONPATH: .
         run: |
-          pytest -v tests/
+          python -m pytest -v tests/
 
   frontend-quality:
     name: ⚛️ Frontend Build & Syntax Validation
