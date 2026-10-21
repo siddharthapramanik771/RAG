@@ -225,3 +225,118 @@ docker compose down -v
 rm -rf ./data/bm25_indexes/* ./data/file_cache/*
 ```
 *(Model weights in `./data/models/` can be kept to avoid re-downloading).*
+
+### 2. Launch the Application Stack
+```bash
+docker compose up -d --build
+```
+
+On first run, the embedding model (`bge-small-en-v1.5`), cross-encoder (`ms-marco-MiniLM-L-6-v2`), and local quantized LLM are downloaded and cached permanently to `./data/models/`. Subsequent boots take less than 5 seconds.
+
+### 3. Access Dashboards
+| Service | URL | Description |
+|---|---|---|
+| **Frontend Web Dashboard** | [http://localhost:3000](http://localhost:3000) | Full NotebookLM-style interactive UI |
+| **FastAPI Swagger API** | [http://localhost:8000/docs](http://localhost:8000/docs) | Interactive OpenAPI documentation |
+| **Qdrant Vector Studio** | [http://localhost:6333/dashboard](http://localhost:6333/dashboard) | Vector collection inspector |
+| **Redis Commander** | [http://localhost:8081](http://localhost:8081) | Redis queue and state telemetry |
+
+---
+
+## 🧠 Models & Hardware Optimization
+
+| Component | Default Model | Specs / Device |
+|---|---|---|
+| **Dense Embedder** | `BAAI/bge-small-en-v1.5` | 384 dimensions, normalized cosine, CPU/CUDA |
+| **Cross-Encoder** | `cross-encoder/ms-marco-MiniLM-L-6-v2` | Sentence-Transformers cross-attention, CPU/CUDA |
+| **Sparse Engine** | `BM25Plus` | Okapi BM25 with lower-bound tuning, local atomic JSON |
+| **Local LLM** | `Qwen2.5-1.5B-Instruct-GGUF` | 4-bit quantized (q4_k_m), multi-threaded CPU (`llama-cpp-python`) |
+| **External Providers** | Anthropic Claude, OpenAI, Ollama | Configurable per query via UI or API |
+
+---
+
+## 🛠️ Dashboard Features
+
+1. **Hybrid Search & Analysis**:
+   - Visualizes Dense rank/scores, BM25 rank/scores, RRF fusion scores, and Cross-Encoder confidence.
+   - Inspect situational context summaries and chunk metadata.
+2. **Generative QA ("Ask AI")**:
+   - Natural language query answering grounded strictly on indexed documents.
+   - Source cards displaying exact passage snippets, document titles, and similarity scores.
+3. **Ingestion & Chunking Studio**:
+   - 2-step pipeline with instant file upload and background Redis queue execution.
+   - Real-time 6-stage progress tracker (`Cached` &rarr; `Text Parsing` &rarr; `Semantic Chunking` &rarr; `Situational Context` &rarr; `Vector Embedding` &rarr; `Dual Indexing`).
+   - Sample chunk inspection showing Anthropic situational context summaries.
+   - Queue telemetry showing waiting, in-flight, and completed jobs.
+4. **Document Manager**:
+   - Browse documents by collection.
+   - View chunk count, metadata, and creation timestamps.
+   - Single-click document deletion that removes all associated chunks from both Qdrant and BM25.
+5. **Cross-Encoder Playground**:
+   - Test and compare query-passage relevance scores directly with the Cross-Encoder.
+6. **Collections & Maintenance Console**:
+   - Live metrics for vector points, dimensions, distance metrics, and BM25 index counts.
+   - **System Self-Healing & Housekeeper** controls.
+
+---
+
+## 🧹 Automated Self-Healing & Housekeeping
+
+The engine includes a background self-healing housekeeper that runs **every 5 minutes** and on-demand via the Web UI / REST API:
+
+1. **Auto-Retry Failed Tasks from Checkpoints**:
+   - Detects tasks that failed due to transient issues (timeouts, container restarts, connection drops).
+   - Resumes them automatically from their last saved stage checkpoint without repeating completed work.
+2. **Cache Pruning & Disk Reclamation**:
+   - Removes raw cached files (`task_xyz_file.pdf`) once their tasks reach `completed`.
+   - Prunes abandoned `.tmp` / `.part` upload artifacts and orphaned checkpoints older than 24 hours while safely preserving active and retryable checkpoints.
+3. **Data Integrity Reconciliation**:
+   - Detects stalled `processing` tasks (inactivity > 10 min) and transitions them to `failed` with checkpoints preserved for safe retry.
+   - Cleans phantom task IDs from Redis queue sets (`rag:queue:processing`).
+   - Verifies Qdrant point counts against BM25 index document counts; if out of sync, automatically scrolls points from Qdrant and rebuilds the BM25 index.
+   - Enforces required Qdrant payload keyword indexes (`doc_id`).
+
+---
+
+## 📡 REST API Reference
+
+| Endpoint | Method | Description |
+|---|---|---|
+| `/api/v1/health` | `GET` | Subsystem connectivity, loaded models, and queue stats |
+| `/api/v1/upload` | `POST` | Upload and cache file, queueing background ingestion job |
+| `/api/v1/tasks/{task_id}` | `GET` | Get real-time status, stage, and progress of an ingestion task |
+| `/api/v1/tasks` | `GET` | List active and historical ingestion tasks |
+| `/api/v1/tasks/{task_id}` | `DELETE` | Dismiss task and delete its cached file |
+| `/api/v1/tasks/{task_id}/retry` | `POST` | Resume an individual failed task from its last checkpoint |
+| `/api/v1/system/housekeep` | `POST` | Run immediate full housekeeping cycle and return report |
+| `/api/v1/system/housekeep/status`| `GET` | Get status and report of the latest housekeeping cycle |
+| `/api/v1/search` | `POST` | Hybrid dense/sparse search with RRF and cross-encoder re-ranking |
+| `/api/v1/ask` | `POST` | Generative QA using hybrid retrieval and selected LLM |
+| `/api/v1/collections` | `GET` | List all collections with Qdrant points and BM25 doc counts |
+| `/api/v1/collections/{name}` | `DELETE` | Delete collection and its synchronized BM25 index |
+| `/api/v1/collections/{name}/documents` | `GET` | List aggregated documents and chunk counts in a collection |
+| `/api/v1/collections/{name}/documents/{doc_id}` | `DELETE` | Delete document and its chunks from Qdrant and BM25 |
+| `/api/v1/rerank` | `POST` | Cross-encoder passage scoring playground |
+| `/api/v1/queue` | `GET` | Real-time Redis queue state and metrics |
+
+---
+
+## 💾 Storage & Data Persistence
+
+All data is stored across named Docker volumes and local directory mounts:
+
+- **PostgreSQL Database**: `pg_data` volume
+- **Qdrant Vector Storage**: `qdrant_storage` volume
+- **Redis Queue Data**: `redis_data` volume
+- **Model Cache**: `./data/models` (mounted to `/app/data/models`)
+- **BM25 Indices**: `./data/bm25_indexes` (mounted to `/app/data/bm25_indexes`)
+- **File Cache & Checkpoints**: `./data/file_cache` (mounted to `/app/data/file_cache`)
+
+### Resetting All Data
+To wipe all indexed data, vector collections, and reset the database:
+```bash
+docker compose down -v
+rm -rf ./data/bm25_indexes/* ./data/file_cache/*
+```
+*(Model weights in `./data/models/` can be kept to avoid re-downloading).*
+
