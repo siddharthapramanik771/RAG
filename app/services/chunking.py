@@ -4,7 +4,7 @@ import numpy as np
 
 from app.core.config import settings
 from app.core.logging import logger
-from app.services.embeddings import get_embedding_service
+# from app.services.embeddings import get_embedding_service (lazy loaded in SemanticChunker.__init__)
 
 ABBREVIATIONS = [
     "e.g.", "i.e.", "etc.", "dr.", "mr.", "mrs.", "ms.", "prof.", "vs.",
@@ -111,6 +111,7 @@ class SemanticChunker:
         self.percentile_threshold = percentile_threshold
         self.min_sentences = min_sentences
         self.max_characters = max_characters
+        from app.services.embeddings import get_embedding_service
         self.embedding_service = get_embedding_service()
 
     def chunk(self, text: str) -> List[Dict[str, Any]]:
