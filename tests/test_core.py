@@ -40,3 +40,4 @@ def test_schemas_validation():
 def test_checkpoint_path():
     path = _get_checkpoint_path("task_test123")
     assert "task_test123_checkpoint.json" in str(path)
+

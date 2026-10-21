@@ -282,3 +282,8 @@ rm -rf ./data/bm25_indexes/* ./data/file_cache/*
 <div align="center">
   <sub>Built with ❤️ for privacy-preserving, production-grade AI Search.</sub>
 </div>
+
+<div align="center">
+  <sub>Built with ❤️ for privacy-preserving, production-grade AI Search.</sub>
+</div>
+
