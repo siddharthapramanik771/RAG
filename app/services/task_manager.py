@@ -16,7 +16,7 @@ from app.models.schemas import ChunkDetail, TaskResponse, TaskStage, TaskStatus
 from app.services.bm25 import get_bm25_service
 from app.services.chunking import chunk_document
 from app.services.contextual import enrich_chunks_with_context
-from app.services.embeddings import get_embedding_service
+# from app.services.embeddings import get_embedding_service (lazy imported in _process_task)
 from app.services.file_parser import parse_uploaded_file
 from app.services.vector_db import get_vector_db_service
 
@@ -461,6 +461,7 @@ class TaskManager:
             all_payloads = checkpoint.get("all_payloads")
             sample_chunks_preview = checkpoint.get("sample_chunks_preview")
 
+            from app.services.embeddings import get_embedding_service
             embedding_service = get_embedding_service()
             vector_db_service = get_vector_db_service()
             bm25_service = get_bm25_service()
